@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { DEMO_APP_NAME, DemoApp, demoAppPath } from "./demo-app";
 import type { Platform } from "./detect";
 import { installAllCommand, installDevCommand, installProdCommand, PackageManager } from "./package-manager";
 
@@ -22,6 +23,7 @@ export type ProjectFiles = {
   testDir: string;
   platform: Platform;
   bundleId: string;
+  demoApp?: DemoApp;
 };
 
 export type TestRunner = "playwright" | "jest" | "vitest";
@@ -150,7 +152,7 @@ export function normalizeTestDir(targetDir: string, input: string): string {
   return relative.split(path.sep).join("/");
 }
 
-export function createConfigContent({ language, testDir, platform, bundleId }: ProjectFiles): string {
+export function createConfigContent({ language, testDir, platform, bundleId, demoApp }: ProjectFiles): string {
   const lines = [
     ...(language === "js" ? ["// @ts-check"] : []),
     // import syntax works in both "type": "module" and CommonJS packages, the runner transpiles it
@@ -160,6 +162,11 @@ export function createConfigContent({ language, testDir, platform, bundleId }: P
     `  testDir: ${literal(`./${testDir}`)},`,
     `  platform: ${literal(platform)},`,
     ...(bundleId ? [`  bundleId: ${literal(bundleId)},`] : []),
+    ...(demoApp?.deviceType ? [`  deviceType: ${literal(demoApp.deviceType)},`] : []),
+    ...(demoApp ? [
+      `  // the ${DEMO_APP_NAME} demo app, installed on the device before the tests run`,
+      `  installApps: ${literal(`./${demoAppPath(demoApp)}`)},`,
+    ] : []),
     // open: 'never': otherwise a failing run in a terminal serves the report and blocks until Ctrl-C
     "  reporter: [['html', { open: 'never' }]],",
     "});",
@@ -168,7 +175,8 @@ export function createConfigContent({ language, testDir, platform, bundleId }: P
   return lines.join("\n");
 }
 
-export function createTestContent(language: Language): string {
+export function createTestContent(language: Language, demoApp?: DemoApp): string {
+  if (demoApp) return createDemoAppTestContent(language);
   return [
     ...(language === "js" ? ["// @ts-check"] : []),
     "// this is a skeleton test for mobilewright (see https://github.com/mobile-next/mobilewright/blob/main/README.md)",
@@ -178,6 +186,21 @@ export function createTestContent(language: Language): string {
     "",
     "test('app launches and shows home screen', async ({ screen }) => {",
     "  await expect(screen.getByText('Welcome')).toBeVisible();",
+    "});",
+    "",
+  ].join("\n");
+}
+
+function createDemoAppTestContent(language: Language): string {
+  return [
+    ...(language === "js" ? ["// @ts-check"] : []),
+    `// this test runs against ${DEMO_APP_NAME}, the mobilewright demo app (https://github.com/mobile-next/Milliways)`,
+    "// for documentation see: https://mobilewright.dev/docs/",
+    "// for agent skill see: https://github.com/mobile-next/mobilewright-skill",
+    "import { test, expect } from '@mobilewright/test';",
+    "",
+    `test('${DEMO_APP_NAME} launches and shows its welcome message', async ({ screen }) => {`,
+    `  await expect(screen.getByText('Welcome to ${DEMO_APP_NAME}')).toBeVisible();`,
     "});",
     "",
   ].join("\n");

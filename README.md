@@ -14,6 +14,16 @@ The CLI walks you through setup and creates a ready-to-run project:
 
 ![create-mobilewright screenshot](docs/screenshot.png)
 
+## No app to test?
+
+When the CLI asks which app you want to test, choose **Don't have an app? Use the Milliways demo app**. [Milliways](https://github.com/mobile-next/Milliways) is the Mobilewright demo app for iOS and Android. The CLI then does three things:
+
+- It downloads the latest Milliways release into `apps/`: the simulator build for iOS, or the APK for Android.
+- It sets `bundleId` and `installApps` in the Mobilewright config file, so that Mobilewright installs Milliways before the tests start. On iOS, it also sets `deviceType` to `simulator`, because the iOS build runs on simulators only.
+- It writes an example test that passes against Milliways.
+
+Boot an iOS simulator or an Android emulator. Then run `npx mobilewright test`.
+
 ## What you get
 
 ```
