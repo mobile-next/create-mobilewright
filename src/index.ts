@@ -5,6 +5,7 @@ import fs from "fs";
 import path from "path";
 import prompts from "prompts";
 import { execSync } from "child_process";
+import { DEMO_APP_NAME, DemoApp, demoAppFor, demoAppPath, downloadDemoApp } from "./demo-app";
 import { detectApps, DetectedApp, Platform } from "./detect";
 import { createProjectCommand, detectPackageManager, isWorkspaceRoot, PackageManager, runCommand } from "./package-manager";
 import {
@@ -30,10 +31,14 @@ import {
   withTestScript,
 } from "./project";
 
+type AppChoice = "own" | "demo";
+
 type Answers = {
   language: Language;
   platform: Platform;
-  bundleId: string;
+  app: AppChoice;
+  // not asked when the demo app is chosen
+  bundleId?: string;
   testDir: string;
 };
 
@@ -78,14 +83,24 @@ async function askQuestions(targetDir: string, apps: DetectedApp[], defaultTestD
         initial: platforms.indexOf(detectedPlatform),
       },
       {
-        type: "text",
+        type: "select",
+        name: "app",
+        message: "Which app do you want to test?",
+        choices: [
+          { title: "My own app", value: "own" },
+          { title: `Don't have an app? Use the ${DEMO_APP_NAME} demo app`, value: "demo" },
+        ],
+        initial: 0,
+      },
+      {
+        type: (app: AppChoice) => (app === "demo" ? null : "text"),
         name: "bundleId",
-        message: (platform: Platform) => {
-          const detected = findDetectedApp(apps, platform);
+        message: (_app: AppChoice, values: prompts.Answers<string>) => {
+          const detected = findDetectedApp(apps, values.platform);
           const hint = detected ? `detected from ${detected.source}` : "leave empty to skip";
           return `What is the app bundle ID to test? (${hint})`;
         },
-        initial: (platform: Platform) => findDetectedApp(apps, platform)?.bundleId ?? "",
+        initial: (_app: AppChoice, values: prompts.Answers<string>) => findDetectedApp(apps, values.platform)?.bundleId ?? "",
         format: (value: string) => value.trim(),
       },
       {
@@ -136,14 +151,15 @@ function installDependencies(targetDir: string, language: Language, packageManag
   }
 }
 
-function writeProjectFiles(targetDir: string, answers: Answers): void {
-  const { language, testDir } = answers;
+function writeProjectFiles(targetDir: string, answers: Answers, demoApp: DemoApp | undefined): void {
+  const { language, platform, testDir } = answers;
+  const bundleId = demoApp?.bundleId ?? answers.bundleId ?? "";
 
-  fs.writeFileSync(path.join(targetDir, `mobilewright.config.${language}`), createConfigContent(answers));
+  fs.writeFileSync(path.join(targetDir, `mobilewright.config.${language}`), createConfigContent({ language, testDir, platform, bundleId, demoApp }));
 
   const fullTestDir = path.join(targetDir, testDir);
   fs.mkdirSync(fullTestDir, { recursive: true });
-  fs.writeFileSync(path.join(fullTestDir, `example.spec.${language}`), createTestContent(language));
+  fs.writeFileSync(path.join(fullTestDir, `example.spec.${language}`), createTestContent(language, demoApp));
 
   if (language === "ts") {
     writeFileIfMissing(path.join(targetDir, "tsconfig.json"), createTsconfigContent(testDir));
@@ -158,13 +174,14 @@ function writeProjectFiles(targetDir: string, answers: Answers): void {
   writeJson(pkgPath, withTestScript(readPackageJson(pkgPath) ?? {}));
 }
 
-function printSuccess(runners: TestRunner[], testDir: string, packageManager: PackageManager): void {
+function printSuccess(runners: TestRunner[], testDir: string, packageManager: PackageManager, demoApp: DemoApp | undefined): void {
+  const devices = demoApp?.deviceType === "simulator" ? "a booted simulator" : "a booted simulator/emulator or a connected device";
   console.log(`
 Success! Created mobilewright project.
 
 From this directory, you can run:
   ${runCommand(packageManager, "test")}
-    Runs your tests. Needs a booted simulator/emulator or a connected device.
+    Runs your tests. Needs ${devices}.
   ${runCommand(packageManager, "test --list")}
     Lists the tests without running them.
   ${runCommand(packageManager, "doctor")}
@@ -198,7 +215,10 @@ async function main() {
   if (validation !== true) throw new UserFacingError(validation);
 
   installDependencies(targetDir, answers.language, packageManager);
-  writeProjectFiles(targetDir, answers);
+  const demoApp = answers.app === "demo" ? demoAppFor(answers.platform) : undefined;
+  writeProjectFiles(targetDir, answers, demoApp);
+  if (demoApp) console.log(`\nDownloading the ${DEMO_APP_NAME} demo app to ${demoAppPath(demoApp)}...`);
+  const downloadProblem = demoApp ? await downloadDemoApp(targetDir, demoApp) : undefined;
 
   const problem = findInstallProblem(targetDir);
   if (problem) {
@@ -206,7 +226,9 @@ async function main() {
     process.exit(1);
   }
 
-  printSuccess(runners, answers.testDir, packageManager);
+  printSuccess(runners, answers.testDir, packageManager, demoApp);
+  // last, so that the success text does not push it out of sight
+  if (downloadProblem) console.error(`\n${downloadProblem}`);
 }
 
 main().catch((error) => {
