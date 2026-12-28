@@ -170,7 +170,8 @@ From this directory, you can run:
   ${runCommand(packageManager, "doctor")}
     Checks your setup.
 
-Visit https://mobilewright.dev for more information.`);
+Visit https://mobilewright.dev for more information.
+Star us on GitHub: https://github.com/mobile-next/mobilewright`);
 
   if (runners.length > 0) {
     console.log(`
